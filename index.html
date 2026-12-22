@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Deux Ans</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Deux Ans">
+<meta name="theme-color" content="#E11D2A">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  :root{
+    --bone:#F2EDE3; --red:#E11D2A; --pink:#FF4F8B; --blush:#FFC2D4;
+    --ink:#0D0D0D; --paper:#FCFAF5;
+    --bg:var(--bone); --fg:var(--ink); --ac:var(--red);
+    /* one unit == 1% of the canvas width. every size on every slide is
+       expressed in it, so each slide scales as a single drawing. */
+    --u:min(1vw,5.2px);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--ink)}
+  body{
+    font-family:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;
+    -webkit-font-smoothing:antialiased; overscroll-behavior:none;
+    touch-action:manipulation; user-select:none;
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- the heart, built the Bauhaus way: a square stood on its corner and two
+     half circles. used as a shape, and as a mask to cut a photo into. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <clipPath id="heartclip" clipPathUnits="objectBoundingBox">
+    <path d="M0.5,0.9 L0.15,0.55 A0.2475,0.2475 0 0 1 0.5,0.2 A0.2475,0.2475 0 0 1 0.85,0.55 Z"/>
+  </clipPath>
+</defs></svg>
+
+<!-- ══ stage ══ -->
+<style>
+  #app{position:fixed;inset:0;background:var(--bg);color:var(--fg);overflow:hidden;
+    transition:background 220ms steps(2),color 220ms steps(2)}
+  #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  /* transparent borders hold the status bar and home indicator clear. because
+     an absolutely positioned child is laid out against the padding box, every
+     % on every slide lands inside the safe area automatically. anything that
+     should reach the screen edge pulls back out with a negative margin, and
+     clip-path (unlike overflow) still trims at the outer edge. */
+  .canvas{position:relative;width:100%;max-width:520px;height:100%;clip-path:inset(0);
+    --st:calc(env(safe-area-inset-top,0px) + var(--u)*3.6);
+    --sb:calc(env(safe-area-inset-bottom,0px) + var(--u)*3.6);
+    border-top:var(--st) solid transparent;border-bottom:var(--sb) solid transparent}
+  .bleed.full{margin:calc(var(--st)*-1) 0 calc(var(--sb)*-1)}
+  .toedge-t{margin-top:calc(var(--st)*-1)}
+  .toedge-b{margin-bottom:calc(var(--sb)*-1)}
+
+  .nav{position:absolute;top:0;bottom:0;z-index:40;border:0;background:none;opacity:0;cursor:pointer}
+  .nav.p{left:0;width:30%} .nav.n{right:0;width:70%}
+
+  /* progress: hard ticks, nothing rounded */
+  #bars{position:absolute;z-index:30;display:flex;gap:2px;left:0;right:0;
+    top:calc(env(safe-area-inset-top,0px) + 10px);padding:0 12px;mix-blend-mode:difference;color:#fff}
+  #bars i{flex:1;height:4px;background:currentColor;opacity:.3;transition:opacity 200ms}
+  #bars i.on{opacity:1}
+
+  #meta,#hint{position:absolute;z-index:30;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+    font-size:10px;font-weight:700;letter-spacing:.18em;mix-blend-mode:difference;color:#fff}
+  #meta{left:14px;opacity:.65}
+  #hint{right:14px;animation:blink 1.8s steps(1) infinite}
+  @keyframes blink{0%,60%{opacity:.9}61%,100%{opacity:.25}}
+
+  /* sound toggle — only appears once an audio file is actually found */
+  #snd{position:absolute;z-index:50;right:10px;top:calc(env(safe-area-inset-top,0px) + 22px);
+    width:30px;height:30px;padding:5px;border:0;background:none;cursor:pointer;
+    mix-blend-mode:difference;color:#fff;opacity:.75}
+  #snd svg{width:100%;height:100%;display:block;fill:currentColor}
+  #snd .x{display:none}
+  #snd.off .w1,#snd.off .w2{display:none}
+  #snd.off .x{display:block}
+</style>
+
+<div id="app">
+  <div id="stage"></div>
+  <div id="bars"></div>
+  <div id="meta"></div>
+  <div id="hint">TAP →</div>
+  <button class="nav p" id="prev" aria-label="Back"></button>
+  <button class="nav n" id="next" aria-label="Next"></button>
+  <audio id="bgm" loop playsinline preload="auto"></audio>
+  <button id="snd" class="off" aria-label="Turn the music on or off" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 9.2h4.1L12.6 5v14L7.1 14.8H3z"/>
+      <path class="w1" d="M16.1 8.8a4.6 4.6 0 0 1 0 6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path class="w2" d="M18.9 6.1a8.4 8.4 0 0 1 0 11.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path class="x" d="M16.6 9.6l5 4.8M21.6 9.6l-5 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+</div>
+
+<!-- ══ type + parts ══ -->
+<style>
+  .mega{font-family:"HelveticaNeue-CondensedBlack","Helvetica Neue",Helvetica,"Arial Black",Arial,sans-serif;
+    font-weight:700;font-size:calc(var(--u)*34);line-height:.78;letter-spacing:-.045em;
+    font-variant-numeric:tabular-nums}
+  .mega.sm{font-size:calc(var(--u)*24)}
+  .cover{font-family:"HelveticaNeue-CondensedBlack","Helvetica Neue",Helvetica,"Arial Black",Arial,sans-serif;
+    font-weight:700;font-size:calc(var(--u)*27);line-height:.82;letter-spacing:-.045em}
+  .h1{font-size:calc(var(--u)*13);font-weight:700;line-height:.95;letter-spacing:-.04em;text-transform:uppercase}
+  .h2{font-size:calc(var(--u)*9);font-weight:700;line-height:1.04;letter-spacing:-.035em;text-transform:uppercase}
+  .lead{font-size:calc(var(--u)*4.3);font-weight:500;line-height:1.36;letter-spacing:-.01em}
+  .lead.sm{font-size:calc(var(--u)*3.6);line-height:1.42}
+  .label{font-size:calc(var(--u)*2.8);font-weight:700;letter-spacing:.24em;text-transform:uppercase}
+
+  .rule{background:currentColor;height:calc(var(--u)*1.4);width:100%}
+  .mt1{margin-top:calc(var(--u)*2)} .mt2{margin-top:calc(var(--u)*3.2)}
+  .mb1{margin-bottom:calc(var(--u)*2)} .mb2{margin-bottom:calc(var(--u)*3.2)}
+
+  /* ── photographs ──────────────────────────────────────────────
+     .bleed runs edge to edge behind the type. .cut is a print,
+     pasted down: paper border, hard shadow, slightly off square. */
+  .bleed{position:absolute;overflow:hidden;background:var(--ink);isolation:isolate}
+  .bleed img{width:100%;height:100%;object-fit:cover;display:block}
+  .bleed.duo img{filter:grayscale(1) contrast(1.06)}
+  .tint{position:absolute;inset:0;mix-blend-mode:multiply;background:var(--ac)}
+  .scrim{position:absolute;inset:0;
+    background:linear-gradient(180deg,rgba(8,8,8,.52),rgba(8,8,8,.08) 40%,rgba(8,8,8,.74))}
+  .scrim.up{background:linear-gradient(180deg,rgba(8,8,8,.62),rgba(8,8,8,.1) 55%)}
+  .scrim.dn{background:linear-gradient(0deg,rgba(8,8,8,.74),rgba(8,8,8,.06) 52%)}
+
+  .cut{position:absolute;overflow:hidden;display:block;background:var(--ink);
+    border:calc(var(--u)*1.5) solid var(--paper);
+    box-shadow:calc(var(--u)*2) calc(var(--u)*2.4) 0 rgba(8,8,8,.4)}
+  .cut img{width:100%;height:100%;object-fit:cover;display:block}
+  .circ{border-radius:50%}
+  .arch{border-radius:50% 50% 0 0/38% 38% 0 0}
+  /* a photograph cut into the shape of the heart */
+  .hcut{position:absolute;clip-path:url(#heartclip);background:none;border:0;box-shadow:none}
+
+  .shape{position:absolute;color:var(--ac)}
+  .shape svg{width:100%;height:100%;display:block;fill:currentColor}
+  .disc{position:absolute;border-radius:50%}
+  .half{position:absolute;border-radius:100% 100% 0 0}
+  .quart{position:absolute;border-radius:0 0 100% 0}
+  .slab{position:absolute;background:var(--ac)}
+
+  /* a note stuck on at the last minute */
+  .sticker{position:absolute;background:var(--blush);color:var(--ink);
+    padding:calc(var(--u)*2.6) calc(var(--u)*3.4);
+    font-size:calc(var(--u)*4);font-weight:700;letter-spacing:-.01em;line-height:1.2;
+    box-shadow:calc(var(--u)*1.6) calc(var(--u)*2) 0 rgba(8,8,8,.42);z-index:7}
+
+  /* entrances */
+  .r{opacity:0;animation:up 520ms cubic-bezier(.2,.9,.25,1) forwards;animation-delay:var(--d,0ms)}
+  @keyframes up{from{opacity:0;transform:translateY(calc(var(--u)*5))}to{opacity:1;transform:none}}
+  .rl{opacity:0;animation:inl 560ms cubic-bezier(.2,.9,.25,1) forwards;animation-delay:var(--d,0ms)}
+  @keyframes inl{from{opacity:0;transform:translateX(calc(var(--u)*-12))}to{opacity:1;transform:none}}
+  .pop{opacity:0;animation:pp 560ms cubic-bezier(.2,1.2,.4,1) forwards;animation-delay:var(--d,0ms)}
+  @keyframes pp{from{opacity:0;transform:scale(.78) rotate(var(--rot,0deg))}
+                to{opacity:1;transform:scale(1) rotate(var(--rot,0deg))}}
+  .zoom{animation:zm 14s ease-out forwards}
+  @keyframes zm{from{transform:scale(1.14)}to{transform:scale(1)}}
+  .wipe{transform:scaleX(0);animation:wp 600ms cubic-bezier(.3,.9,.2,1) forwards;
+    animation-delay:var(--d,0ms);transform-origin:left}
+  @keyframes wp{to{transform:scaleX(1)}}
+
+  .spin{animation:sp 26s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .beat{animation:bt 2.2s ease-in-out infinite}
+  @keyframes bt{0%,100%{transform:scale(1)}14%{transform:scale(1.13)}28%{transform:scale(1)}42%{transform:scale(1.08)}}
+
+  /* an entrance and an idle loop both animate transform, so they have to be
+     declared together — two separate classes would cancel each other out. */
+  .heartphoto{opacity:0;
+    animation:hpin 760ms cubic-bezier(.2,1.1,.35,1) var(--d,0ms) forwards,
+              hpbreathe 5.5s ease-in-out calc(var(--d,0ms) + 760ms) infinite}
+  @keyframes hpin{from{opacity:0;transform:scale(.84)}to{opacity:1;transform:scale(1)}}
+  @keyframes hpbreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+
+  .stickon{opacity:0;
+    animation:stin 620ms cubic-bezier(.2,1.3,.4,1) var(--d,0ms) forwards,
+              stsway 6s ease-in-out calc(var(--d,0ms) + 620ms) infinite}
+  @keyframes stin{from{opacity:0;transform:rotate(var(--rot,0deg)) scale(.68)}
+                  to{opacity:1;transform:rotate(var(--rot,0deg)) scale(1)}}
+  @keyframes stsway{0%,100%{transform:rotate(var(--rot,0deg)) translateY(0)}
+                    50%{transform:rotate(var(--rot,0deg)) translateY(calc(var(--u)*-1.8))}}
+
+  /* hearts drifting up the screen */
+  .floatup{position:absolute;bottom:calc(var(--u)*-18);color:var(--ac);
+    animation:fu linear infinite;z-index:4;pointer-events:none}
+  .floatup svg{width:100%;height:100%;fill:currentColor}
+  @keyframes fu{from{transform:translateY(0) rotate(0deg);opacity:0}
+                12%{opacity:var(--op,.9)} 85%{opacity:var(--op,.9)}
+                to{transform:translateY(-118vh) rotate(var(--sp,140deg));opacity:0}}
+
+  /* hearts falling, for the last card */
+  .fall{position:absolute;top:-14%;color:var(--ac);animation:fl linear infinite;z-index:5}
+  .fall svg{width:100%;height:100%;fill:currentColor}
+  @keyframes fl{to{transform:translateY(128vh) rotate(var(--sp,180deg))}}
+
+  /* a scrollable block has to sit ABOVE the full-screen next/back targets,
+     or they swallow the drag and nothing moves. .more fades its bottom edge
+     while there is still text below the fold. */
+  .scroll{overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:45;scrollbar-width:none}
+  .scroll::-webkit-scrollbar{display:none}
+  .scroll.more{-webkit-mask-image:linear-gradient(180deg,#000 84%,transparent 100%);
+               mask-image:linear-gradient(180deg,#000 84%,transparent 100%)}
+  .cent{position:absolute;left:7%;right:7%}
+  .pad{padding:calc(var(--u)*4) calc(var(--u)*5)}
+</style>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   EVERYTHING EDITABLE LIVES HERE.
+   Change a name, a number, a line — nothing below this block needs
+   touching. Photos sit in img/ and are called by file name.
+   ═══════════════════════════════════════════════════════════════════ */
+const DATA = {
+  her:  "Camille",           // ← her first name
+  you:  "Keirien",           // ← your first name
+  start:"2024-12-26",        // first day — the day counter reads from this
+
+  // Drop an .mp3 into this folder next to index.html and put its file name
+  // here. It starts on the first tap and loops to the end. Leave it as "" for
+  // no music. iPhones will not play sound before a tap, so the cover's tap
+  // doubles as the start — that is why there is no play button.
+  music: "song.mp3",
+
+  bonjours: 785,
+  jetaimes: 84,
+  bench:    40,
+
+  // the letter, on slide 02
+  letterOpen: "Happy 2-year anniversary, my love.",
+  letter: [
+    "Looking back at the last two years, I am still amazed at how effortlessly you've become the center of my world.",
+    "Every day with you feels like a gift. You bring so much softness, grace, and joy into my life. Thank you for being my lover and my biggest supporter.",
+    "Two years down, and my heart is still yours completely. I cannot wait to keep building our story, celebrating every milestone, and loving you deeper with every passing year.",
+  ],
+
+  towns: ["L'Union","Castres","Lavaur","Agen","Colomiers","Albi","Aucamville",
+          "Perpignan","Narbonne","Portet-sur-Garonne","Balma","Rabastens","Cahors",
+          "Senaillac","Launaguet","Lisle-sur-Tarn","Montpellier","Sète","Béziers",
+          "Montaudran","Eaunes","Bruxelles","Labarthe-sur-Lèze","Castanet-Tolosan",
+          "Nîmes","Avignon","Aigues-Mortes","Arles"],
+
+  sticker:  "You looking thick ;)",
+  signoff:  "— Keirien",
+};
+
+/* ── derived ───────────────────────────────────────────────────── */
+const DAYS  = Math.max(0, Math.floor(
+  (Date.now() - new Date(DATA.start + "T00:00:00").getTime()) / 864e5));
+const TOWNS = DATA.towns.length;
+
+/* ── helpers ───────────────────────────────────────────────────── */
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const U   = n => `calc(var(--u)*${n})`;
+const im  = f => `<img src="img/${f}" alt="" draggable="false">`;
+
+/* a photograph running edge to edge, colour-washed, behind the type */
+const bleed = (f, { pos = "inset:0", tint = .78, scrim = "", zoom = true } = {}) =>
+  `<div class="bleed duo full" style="${pos}">${zoom ? `<div class="zoom" style="height:100%">${im(f)}</div>` : im(f)}
+     <div class="tint" style="opacity:${tint}"></div>
+     ${scrim ? `<div class="scrim ${scrim}"></div>` : ""}</div>`;
+
+/* a print, pasted down. `op` shifts which part of the photo the frame keeps. */
+const cut = (f, style, { d = 0, rot = 0, cls = "", op = "" } = {}) =>
+  `<div class="cut pop ${cls}" style="${style};--d:${d}ms;--rot:${rot}deg"><img src="img/${f}"
+     alt="" draggable="false"${op ? ` style="object-position:${op}"` : ""}></div>`;
+
+const HEART = `<svg viewBox="0 0 100 100" aria-hidden="true">
+  <polygon points="50,90 15,55 50,20 85,55"/>
+  <circle cx="32.5" cy="37.5" r="24.75"/><circle cx="67.5" cy="37.5" r="24.75"/></svg>`;
+
+// six circles and a hole: a flower
+const FLOWER = (() => {
+  let p = "";
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    p += `<circle cx="${(50 + 26 * Math.cos(a)).toFixed(1)}" cy="${(50 + 26 * Math.sin(a)).toFixed(1)}" r="18"/>`;
+  }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${p}<circle cx="50" cy="50" r="13" fill="var(--bg)"/></svg>`;
+})();
+
+/* hearts drifting up the screen, for the romantic cards */
+const drift = (n = 14, cols = ["var(--red)", "var(--pink)", "var(--blush)"]) => {
+  if (matchMedia("(prefers-reduced-motion:reduce)").matches) return "";
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const w = (3.5 + Math.random() * 7).toFixed(1);
+    out += `<div class="floatup" style="left:${(Math.random()*92).toFixed(1)}%;
+      width:${U(w)};height:${U(w)};
+      animation-duration:${(9 + Math.random()*9).toFixed(1)}s;
+      animation-delay:${(Math.random()*11).toFixed(1)}s;
+      --sp:${Math.round(Math.random()*260-130)}deg;--op:${(.5 + Math.random()*.45).toFixed(2)};
+      color:${cols[i % cols.length]}">${HEART}</div>`;
+  }
+  return out;
+};
+</script>
+
+<!-- ══ slide-specific parts ══ -->
+<style>
+  /* the bonjour ticker */
+  .tick{position:absolute;overflow:hidden;display:flex;align-items:center;background:var(--pink)}
+  .tickroll{display:flex;white-space:nowrap;animation:tk 16s linear infinite}
+  .tickroll span{font-size:calc(var(--u)*5.2);font-weight:700;letter-spacing:-.02em;
+    text-transform:uppercase;color:var(--ink);padding-right:calc(var(--u)*4)}
+  @keyframes tk{to{transform:translateX(-50%)}}
+
+  /* the town grid */
+  .towns{column-count:2;column-gap:calc(var(--u)*4);font-size:calc(var(--u)*3.1);
+    font-weight:700;line-height:1.95;text-transform:uppercase}
+  .towns span{display:block;break-inside:avoid;white-space:nowrap}
+  .towns span::before{content:"";display:inline-block;width:calc(var(--u)*1.1);height:calc(var(--u)*1.1);
+    background:var(--ac);margin-right:calc(var(--u)*1.1)}
+
+  /* the short list */
+  .things div{font-size:calc(var(--u)*6.4);font-weight:700;line-height:1.26;letter-spacing:-.03em}
+  .things b{color:var(--ac);font-weight:700}
+</style>
+
+<script>
+const SLIDES = [
+
+/* 01 ── cover ─────────────────────────────────────────────────── */
+{ bg:"var(--bone)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  <div class="bleed toedge-t" style="left:0;right:0;top:0;bottom:46%">
+    <div class="zoom" style="height:100%">${im("k-c-bridge.jpg")}</div></div>
+  <div class="slab r" style="--d:200ms;left:0;top:50%;width:${U(26)};height:${U(5)}"></div>
+  <div class="shape beat" style="width:${U(16)};height:${U(16)};right:8%;top:46%;color:var(--red)">${HEART}</div>
+  <div class="cent" style="top:58%">
+    <div class="label rl" style="--d:240ms">${esc(DATA.you)} &nbsp;+&nbsp; ${esc(DATA.her)}</div>
+    <div class="cover rl mt1" style="--d:320ms;color:var(--red)">DEUX<br>ANS</div>
+  </div>
+  <div class="cent" style="bottom:3%">
+    <div class="rule wipe mb1" style="--d:640ms;height:${U(.6)}"></div>
+    <div class="label r" style="--d:700ms">26.12.24 &nbsp;&rarr;&nbsp; 26.12.26</div>
+  </div>` },
+
+/* 02 ── the letter ────────────────────────────────────────────── */
+{ bg:"var(--blush)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  ${drift(12)}
+  <div class="bleed toedge-t" style="left:0;right:0;top:0;bottom:76%">
+    <div class="zoom" style="height:100%">${im("perpignan.jpg")}</div></div>
+  <div class="shape beat" style="width:${U(14)};height:${U(14)};right:7%;top:23%;color:var(--red);z-index:6">${HEART}</div>
+  <div class="cent scroll" style="top:27%;bottom:5%">
+    <div class="h2 r" style="color:var(--red)">${esc(DATA.letterOpen)}</div>
+    <div class="rule wipe mt1 mb2" style="--d:200ms"></div>
+    ${DATA.letter.map((p, i) => `<div class="lead sm r${i ? " mt1" : ""}" style="--d:${300 + i*140}ms">${esc(p)}</div>`).join("")}
+    <div class="label r mt2" style="--d:760ms;color:var(--red)">${esc(DATA.signoff)}</div>
+  </div>` },
+
+/* 03 ── days ──────────────────────────────────────────────────── */
+{ bg:"var(--red)", fg:"var(--bone)", ac:"var(--red)", html: () => `
+  ${bleed("toulouse-alley.jpg", { tint:.74 })}
+  <div class="cent" style="top:13%">
+    <div class="label r">Ensemble depuis</div>
+    <div class="mega r mt1" style="--d:120ms"><span data-count="${DAYS}">0</span></div>
+    <div class="h2 r mt1" style="--d:300ms">Jours</div>
+    <div class="rule wipe mt2" style="--d:420ms"></div>
+  </div>
+  <div class="cent" style="bottom:8%">
+    <div class="lead r" style="--d:560ms;max-width:76%">Not one of them I'd give back.</div>
+  </div>` },
+
+/* 04 ── bonjour ───────────────────────────────────────────────── */
+{ bg:"var(--bone)", fg:"var(--ink)", ac:"var(--pink)", html: () => `
+  <div class="cent" style="top:7%">
+    <div class="label r">We texted</div>
+    <div class="mega r mt1" style="--d:120ms;color:var(--red)"><span data-count="${DATA.bonjours}">0</span></div>
+    <div class="h2 r mt1" style="--d:280ms">Bonjours</div>
+  </div>
+  <div class="tick r" style="--d:420ms;left:0;right:0;top:40%;height:${U(10)}">
+    <div class="tickroll">${'<span>Bonjour</span>'.repeat(20)}</div>
+  </div>
+  <div class="bleed toedge-b" style="left:0;right:0;top:${`calc(40% + ${U(10)})`};bottom:0">
+    <div class="zoom" style="height:100%">${im("boulangerie.jpg")}</div>
+    <div class="scrim dn"></div>
+  </div>
+  <div class="cent" style="bottom:8%;color:var(--bone)">
+    <div class="lead r" style="--d:600ms">Someone has left one of us hanging.</div>
+  </div>` },
+
+/* 05 ── i love you ────────────────────────────────────────────── */
+{ bg:"var(--blush)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  <div class="disc" style="width:${U(76)};height:${U(76)};left:${U(-18)};top:6%;background:var(--pink);opacity:.5"></div>
+  ${drift(18)}
+  <div class="cut hcut heartphoto" style="--d:220ms;left:5%;top:8%;width:90%;height:${U(90)};z-index:5">
+    ${im("concert.jpg")}</div>
+  <div class="cent" style="bottom:7%;z-index:6">
+    <div class="rule wipe mb2" style="--d:620ms;color:var(--red)"></div>
+    <div class="h1 r" style="--d:680ms;color:var(--red);font-size:${U(17)}">I love<br>you</div>
+  </div>
+  <div class="shape beat" style="width:${U(15)};height:${U(15)};right:8%;bottom:8%;color:var(--red);z-index:6">${HEART}</div>` },
+
+/* 06 ── je t'aime, counted ────────────────────────────────────── */
+{ bg:"var(--pink)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  <div class="shape spin" style="width:${U(22)};height:${U(22)};left:2%;top:2%;color:var(--red)">${FLOWER}</div>
+  ${cut("kiss.jpg", `left:10%;top:7%;width:86%;height:70%`, { d:220, rot:2, cls:"arch" })}
+  <div class="slab r pad" style="--d:520ms;left:0;bottom:6%;width:78%;background:var(--red);color:var(--bone)">
+    <div style="display:flex;align-items:flex-end;gap:${U(3)}">
+      <div class="mega sm"><span data-count="${DATA.jetaimes}">0</span></div>
+      <div class="h2" style="padding-bottom:${U(1.6)}">Je<br>t'aime</div>
+    </div>
+    <div class="lead sm mt1">We texted it ${DATA.jetaimes} times.</div>
+  </div>` },
+
+/* 07 ── je t'aime ─────────────────────────────────────────────── */
+{ bg:"var(--red)", fg:"var(--bone)", ac:"var(--red)", html: () => `
+  ${bleed("k-c-church.jpg", { tint:.76, scrim:"dn" })}
+  ${drift(18, ["var(--pink)", "var(--blush)", "var(--bone)"])}
+  <div class="shape beat" style="width:${U(30)};height:${U(30)};left:50%;top:14%;
+    margin-left:${U(-15)};color:var(--pink);opacity:.9;z-index:5">${HEART}</div>
+  <div class="cent" style="bottom:9%;z-index:6">
+    <div class="rule wipe mb2" style="--d:560ms"></div>
+    <div class="h1 r" style="--d:620ms">Je<br>t'aime</div>
+  </div>` },
+
+/* 08 ── year 2026 ─────────────────────────────────────────────── */
+{ bg:"var(--ink)", fg:"var(--bone)", ac:"var(--pink)", html: () => `
+  ${cut("expo-mirror.jpg",     `left:-6%;top:8%;width:60%;height:34%`,   { d:160, rot:-5 })}
+  ${cut("brussels-mirror.jpg", `right:-6%;top:26%;width:58%;height:32%`, { d:280, rot:5 })}
+  ${cut("c-sete.jpg",          `left:-6%;top:45%;width:56%;height:32%`,  { d:400, rot:-4 })}
+  ${cut("k-sete.jpg",          `right:-6%;top:62%;width:56%;height:32%`, { d:520, rot:4 })}
+  ${cut("eclipse.jpg",         `left:3%;bottom:1%;width:48%;height:${U(48)};z-index:8`, { d:640, rot:0, cls:"circ" })}
+  <div class="cent" style="top:4%;z-index:9;text-shadow:0 ${U(.4)} ${U(1.6)} rgba(0,0,0,.65)">
+    <div class="h2 r">Year 2026</div>
+  </div>` },
+
+/* 09 ── towns ─────────────────────────────────────────────────── */
+{ bg:"var(--ink)", fg:"var(--bone)", ac:"var(--pink)", html: () => `
+  ${bleed("brussels-wheel.jpg", { tint:.88, scrim:"up" })}
+  <div class="cent" style="top:4%">
+    <div class="label r">We went to</div>
+    <div style="display:flex;align-items:flex-end;gap:${U(4)};margin-top:${U(1.4)}">
+      <div class="mega r" style="--d:100ms"><span data-count="${TOWNS}">0</span></div>
+      <div class="h2 r" style="--d:220ms;padding-bottom:${U(2)}">Villes</div>
+    </div>
+    <div class="rule wipe mt2" style="--d:300ms"></div>
+  </div>
+  <div class="cent scroll r" style="--d:420ms;top:34%;bottom:5%">
+    <div class="towns">${DATA.towns.map(t => `<span>${esc(t)}</span>`).join("")}</div>
+  </div>` },
+
+/* 10 ── 40 kg ─────────────────────────────────────────────────── */
+{ bg:"var(--red)", fg:"var(--bone)", ac:"var(--red)", html: () => `
+  <div class="bleed toedge-b" style="left:0;right:0;top:30%;bottom:0">
+    <div class="zoom" style="height:100%">${im("c-gate.jpg")}</div>
+    <div class="scrim dn"></div></div>
+  <div class="shape spin" style="width:${U(20)};height:${U(20)};right:4%;top:4%;color:var(--pink)">${FLOWER}</div>
+  <div class="cent" style="top:8%">
+    <div class="label r">On the bench</div>
+    <div style="display:flex;align-items:flex-end;gap:${U(2.4)};margin-top:${U(1.4)}">
+      <div class="mega r" style="--d:120ms"><span data-count="${DATA.bench}">0</span></div>
+      <div class="h2 r" style="--d:260ms;padding-bottom:${U(2)}">kg</div>
+    </div>
+  </div>
+  <div class="sticker stickon" style="--d:760ms;--rot:-7deg;right:6%;top:40%;max-width:52%">
+    ${esc(DATA.sticker)}</div>
+  <div class="cent" style="bottom:7%">
+    <div class="rule wipe mb1" style="--d:520ms"></div>
+    <div class="lead r" style="--d:600ms">It's been great to work out with you and see you improve.</div>
+    <div class="lead r mt1" style="--d:680ms;color:var(--blush)">Killing in the name of... ahhhhh 💪❤️</div>
+  </div>` },
+
+/* 11 ── home ──────────────────────────────────────────────────── */
+{ bg:"var(--blush)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  <div class="disc" style="width:${U(44)};height:${U(44)};right:${U(-12)};top:${U(-12)};background:var(--pink)"></div>
+  <div class="cent" style="top:5%">
+    <div class="label r">After two years</div>
+    <div class="h1 r mt1" style="--d:120ms;color:var(--red)">You<br>became<br>home</div>
+  </div>
+  ${cut("c-in-bed.jpg",  `left:-6%;top:33%;width:66%;height:34%`,  { d:320, rot:-4 })}
+  ${cut("c-working.jpg", `right:-6%;top:52%;width:62%;height:32%`, { d:420, rot:4 })}
+  <div class="slab r pad" style="--d:600ms;left:0;bottom:4%;width:82%;background:var(--red);color:var(--bone)">
+    <div class="lead">I love you, and I appreciate the time we spend together. Your presence brings a sense of familiarity and home now.</div>
+  </div>` },
+
+/* 12 ── brutalism ─────────────────────────────────────────────── */
+{ bg:"var(--ink)", fg:"var(--bone)", ac:"var(--pink)", html: () => `
+  ${bleed("brutalist-facade.jpg", { tint:.72 })}
+  <div class="cent" style="top:4%;z-index:6">
+    <div class="label r">I love your...</div>
+    <div class="h1 r mt1" style="--d:120ms">Growing<br>taste for<br>concrete</div>
+  </div>
+  ${cut("k-brutalist.jpg",       `right:-6%;top:40%;width:62%;height:22%`, { d:380, rot:4 })}
+  ${cut("c-brutalist-dance.jpg", `left:-6%;top:50%;width:60%;height:38%`,  { d:480, rot:-3, op:"44% 50%" })}
+  <div class="cent" style="bottom:6%;z-index:6">
+    <div class="rule wipe mb1" style="--d:620ms;color:var(--pink)"></div>
+    <div class="lead r" style="--d:700ms">Shoooo you're a beauty&nbsp;;)</div>
+  </div>` },
+
+/* 13 ── things ────────────────────────────────────────────────── */
+{ bg:"var(--bone)", fg:"var(--ink)", ac:"var(--red)", html: () => `
+  <div class="half" style="width:${U(54)};height:${U(27)};right:${U(-14)};bottom:0;
+    background:var(--blush);transform:rotate(180deg)"></div>
+  <div class="cent" style="top:5%">
+    <div class="label r">I love...</div>
+    <div class="rule wipe mt1 mb2" style="--d:140ms"></div>
+    <div class="things">
+      <div class="rl" style="--d:220ms">Your jokes</div>
+      <div class="rl" style="--d:320ms">Your absolute <b>nonchalance</b></div>
+      <div class="rl" style="--d:420ms">Your sweet, caring thoughts</div>
+      <div class="rl" style="--d:520ms">And the things you actually do</div>
+    </div>
+  </div>
+  ${cut("c-leopard-hat.jpg", `left:-6%;top:42%;width:60%;height:46%`,      { d:700, rot:-5 })}
+  ${cut("c-cat.jpg",         `right:2%;top:50%;width:44%;height:${U(44)}`, { d:800, rot:0, cls:"circ" })}` },
+
+/* 14 ── the record ────────────────────────────────────────────── */
+{ bg:"var(--pink)", fg:"var(--ink)", ac:"var(--bone)", html: () => `
+  ${cut("c-tree.jpg",    `left:-6%;top:6%;width:64%;height:36%`,      { d:160, rot:-4 })}
+  ${cut("c-art-egg.jpg", `right:-6%;top:26%;width:62%;height:36%`,    { d:280, rot:5, op:"50% 22%" })}
+  ${cut("c-eating.jpg",  `left:2%;top:48%;width:46%;height:${U(46)}`, { d:400, rot:0, cls:"circ" })}
+  ${cut("c-capitole.jpg", `right:-6%;bottom:1%;width:62%;height:40%`, { d:520, rot:-3 })}
+  <div class="cent" style="top:4%;z-index:6">
+    <div class="label r">I love all versions of ${esc(DATA.her)}</div>
+  </div>` },
+
+/* 15 ── finale ────────────────────────────────────────────────── */
+{ bg:"var(--red)", fg:"var(--bone)", ac:"var(--red)", fall:true, html: () => `
+  ${bleed("local-travel.jpg", { tint:.76, scrim:"dn" })}
+  <div class="cent" style="bottom:6%;z-index:6">
+    <div class="label r" style="--d:460ms">${DAYS} days down</div>
+    <div class="rule wipe mt1 mb2" style="--d:520ms"></div>
+    <div class="h1 r" style="--d:600ms">Here's to<br>year three</div>
+    <div class="lead r mt2" style="--d:740ms">I love you, it's been a great two years!</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:${U(3.2)}">
+      <div class="label r" style="--d:840ms">${esc(DATA.signoff)}</div>
+      <button id="replay" class="label r" style="--d:900ms;background:var(--bone);color:var(--red);
+        border:0;cursor:pointer;font-family:inherit;padding:${U(1.8)} ${U(3.4)}">Encore</button>
+    </div>
+  </div>` },
+];
+</script>
+
+<script>
+/* ═══ runtime ═══ */
+const app   = document.getElementById("app");
+const stage = document.getElementById("stage");
+const bars  = document.getElementById("bars");
+const meta  = document.getElementById("meta");
+const hint  = document.getElementById("hint");
+const pad   = n => String(n).padStart(2, "0");
+let idx = 0;
+
+bars.innerHTML = SLIDES.map(() => "<i></i>").join("");
+const pips = [...bars.children];
+
+function countUp(el) {
+  const to = +el.dataset.count, dur = 1500, t0 = performance.now();
+  if (matchMedia("(prefers-reduced-motion:reduce)").matches) {
+    el.textContent = to.toLocaleString("fr-FR"); return;
+  }
+  (function step(t) {
+    const p = Math.min(1, (t - t0) / dur);
+    el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))).toLocaleString("fr-FR");
+    if (p < 1) requestAnimationFrame(step);
+  })(t0);
+}
+
+function falling() {
+  if (matchMedia("(prefers-reduced-motion:reduce)").matches) return "";
+  let out = "";
+  for (let i = 0; i < 16; i++) {
+    const w = (4 + Math.random() * 5).toFixed(1);
+    out += `<div class="fall" style="left:${(Math.random()*94).toFixed(1)}%;
+      width:calc(var(--u)*${w});height:calc(var(--u)*${w});
+      animation-duration:${(5 + Math.random()*5).toFixed(1)}s;
+      animation-delay:${(Math.random()*5).toFixed(1)}s;
+      --sp:${Math.round(Math.random()*720-360)}deg;
+      color:${i % 3 ? "var(--pink)" : "var(--bone)"}">${i % 2 ? HEART : FLOWER}</div>`;
+  }
+  return out;
+}
+
+function render(i) {
+  idx = Math.max(0, Math.min(SLIDES.length - 1, i));
+  const s = SLIDES[idx];
+
+  app.style.setProperty("--bg", s.bg);
+  app.style.setProperty("--fg", s.fg);
+  app.style.setProperty("--ac", s.ac);
+  document.querySelector('meta[name="theme-color"]')
+    .setAttribute("content", getComputedStyle(app).backgroundColor);
+
+  stage.innerHTML = `<div class="canvas">${s.html()}${s.fall ? falling() : ""}</div>`;
+  stage.querySelectorAll("[data-count]").forEach(el => setTimeout(() => countUp(el), 260));
+
+  // make any overflowing block scrollable, and keep a plain tap turning pages
+  stage.querySelectorAll(".scroll").forEach(el => {
+    const mark = () => el.classList.toggle("more",
+      el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    let px = 0, py = 0, moved = false;
+    el.addEventListener("pointerdown", e => { px = e.clientX; py = e.clientY; moved = false; });
+    el.addEventListener("pointermove", e => {
+      if (Math.abs(e.clientX - px) > 8 || Math.abs(e.clientY - py) > 8) moved = true; });
+    el.addEventListener("pointerup", e => {
+      if (!moved) go(e.clientX < innerWidth * 0.3 ? -1 : 1); });
+  });
+  pips.forEach((p, n) => p.classList.toggle("on", n <= idx));
+  meta.textContent = `${pad(idx + 1)} / ${pad(SLIDES.length)}`;
+  hint.style.display = idx === 0 ? "block" : "none";
+
+  const r = document.getElementById("replay");
+  if (r) r.addEventListener("click", e => { e.stopPropagation(); render(0); });
+}
+
+const go = d => render(idx + d);
+document.getElementById("next").addEventListener("click", () => go(1));
+document.getElementById("prev").addEventListener("click", () => go(-1));
+addEventListener("keydown", e => {
+  if (e.key === "ArrowRight" || e.key === " ") go(1);
+  if (e.key === "ArrowLeft") go(-1);
+});
+
+/* ── music ───────────────────────────────────────────────────────
+   iOS refuses to play sound until the viewer has touched the screen, so
+   playback starts on the first tap — the same tap that leaves the cover.
+   If the file named in DATA.music isn't there, the button never appears
+   and everything else carries on exactly as before. */
+const bgm = document.getElementById("bgm");
+const snd = document.getElementById("snd");
+let muted = false;
+
+if (DATA.music) {
+  bgm.volume = 0.45;
+  bgm.src = DATA.music;
+  snd.hidden = false;          // an iPhone won't preload, so never wait for "canplay"
+  // only disappear when the file is genuinely missing (a 404 gives code 4);
+  // a stalled or slow load on a phone must not take the button away
+  bgm.addEventListener("error", () => { if (bgm.error && bgm.error.code === 4) snd.hidden = true; });
+  bgm.addEventListener("play",  () => snd.classList.remove("off"));
+  bgm.addEventListener("pause", () => snd.classList.add("off"));
+}
+
+const startMusic = () => {
+  if (!DATA.music || muted || !bgm.paused) return;
+  bgm.play().catch(() => {});          // refused before a gesture; the next tap retries
+};
+addEventListener("pointerdown", e => { if (!snd.contains(e.target)) startMusic(); });
+addEventListener("keydown", startMusic);
+
+snd.addEventListener("click", e => {
+  e.stopPropagation();
+  if (bgm.paused) { muted = false; bgm.play().catch(() => {}); }
+  else            { muted = true;  bgm.pause(); }
+});
+
+let sx = 0, sy = 0, overScroller = false;
+addEventListener("touchstart", e => {
+  sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  // started on text that has more below? then an up-down drag is a scroll,
+  // not a page turn.
+  const sc = e.target && e.target.closest ? e.target.closest(".scroll") : null;
+  overScroller = !!(sc && sc.scrollHeight > sc.clientHeight + 2);
+}, { passive: true });
+addEventListener("touchend", e => {
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+  if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  else if (!overScroller && Math.abs(dy) > 80) go(dy < 0 ? 1 : -1);
+}, { passive: true });
+
+render(0);
+</script>
+</body>
+</html>
